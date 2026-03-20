@@ -1,0 +1,17 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(python:*)",
+      "Bash(git:*)",
+      "Bash(ls:*)",
+      "Bash(pip list:*)",
+      "Bash(pip install:*)",
+      "Bash(find:*)",
+      "Bash(grep:*)",
+      "Bash(cd:*)",
+      "Bash(pip show:*)",
+      "Bash(pip index:*)",
+      "Bash(git add:*)"
+    ]
+  }
+}

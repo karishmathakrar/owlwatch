@@ -1,0 +1,8 @@
+openai
+python-dotenv
+gliner
+flask
+bleak
+requests
+faiss-cpu
+numpy

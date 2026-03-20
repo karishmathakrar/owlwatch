@@ -1,0 +1,534 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Care Companion — Hologram</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    background: #000;
+    overflow: hidden;
+    width: 100vw; height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .avatar-wrap {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    animation: float 4s ease-in-out infinite;
+  }
+
+  @keyframes float {
+    0%, 100% { transform: translateY(0); }
+    50%      { transform: translateY(-3px); }
+  }
+
+  .avatar-frame {
+    width: 60vmin;
+    height: auto;
+    filter: drop-shadow(0 0 40px rgba(100, 200, 255, 0.15));
+    transition: filter 0.5s ease;
+  }
+
+  /* Concerned glow for alerts only */
+  .avatar-wrap.alert .avatar-frame {
+    filter: drop-shadow(0 0 50px rgba(220, 80, 80, 0.35))
+            drop-shadow(0 0 100px rgba(220, 80, 80, 0.12));
+  }
+
+  /* Start Session overlay */
+  .start-overlay {
+    position: fixed;
+    inset: 0;
+    background: rgba(0,0,0,0.85);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 200;
+  }
+  .start-overlay.hidden { display: none; }
+  .start-btn {
+    padding: 24px 56px;
+    font-size: 24px;
+    font-family: 'Segoe UI', system-ui, sans-serif;
+    font-weight: 600;
+    color: #fff;
+    background: rgba(255,255,255,0.1);
+    border: 3px solid rgba(255,255,255,0.3);
+    border-radius: 60px;
+    cursor: pointer;
+    transition: all 0.3s ease;
+    backdrop-filter: blur(8px);
+  }
+  .start-btn:hover {
+    background: rgba(255,255,255,0.2);
+    border-color: rgba(255,255,255,0.5);
+    transform: scale(1.05);
+  }
+
+  /* Mic button — hidden until session starts */
+  .mic-area {
+    position: fixed;
+    bottom: 40px;
+    left: 50%;
+    transform: translateX(-50%);
+    display: none;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+    z-index: 100;
+  }
+  .mic-area.visible {
+    display: flex;
+  }
+  .mic-btn {
+    width: 90px; height: 90px;
+    border-radius: 50%;
+    border: 3px solid rgba(255,255,255,0.25);
+    background: rgba(255,255,255,0.1);
+    color: rgba(255,255,255,0.8);
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: all 0.3s ease;
+    backdrop-filter: blur(8px);
+  }
+  .mic-btn:hover {
+    background: rgba(255,255,255,0.2);
+    border-color: rgba(255,255,255,0.4);
+    color: #fff;
+  }
+  .mic-btn.listening {
+    background: rgba(214, 48, 49, 0.7);
+    border-color: rgba(214, 48, 49, 0.9);
+    color: #fff;
+    animation: mic-glow 1.2s ease-in-out infinite;
+  }
+  @keyframes mic-glow {
+    0%, 100% { box-shadow: 0 0 0 0 rgba(214, 48, 49, 0.4); }
+    50%      { box-shadow: 0 0 0 20px rgba(214, 48, 49, 0); }
+  }
+  .mic-btn svg { width: 40px; height: 40px; }
+  .mic-label {
+    font-family: 'Segoe UI', system-ui, sans-serif;
+    font-size: 15px;
+    color: rgba(255,255,255,0.5);
+    user-select: none;
+    transition: color 0.3s;
+  }
+  .mic-label.active { color: rgba(214, 48, 49, 0.9); }
+</style>
+</head>
+<body>
+
+<!-- Start Session overlay -->
+<div class="start-overlay" id="start-overlay">
+  <button class="start-btn" id="start-btn" onclick="startSession()">Start Session</button>
+</div>
+
+<div class="avatar-wrap" id="avatar-wrap">
+  <img class="avatar-frame" id="avatar-frame" src="avatar_neutral.png" alt="Care Companion" />
+</div>
+
+<div class="mic-area" id="mic-area">
+  <button class="mic-btn" id="mic-btn" onclick="toggleMic()">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <rect x="9" y="1" width="6" height="12" rx="3"/>
+      <path d="M19 10v2a7 7 0 01-14 0v-2"/>
+      <line x1="12" y1="19" x2="12" y2="23"/>
+      <line x1="8" y1="23" x2="16" y2="23"/>
+    </svg>
+  </button>
+  <div class="mic-label" id="mic-label">Tap to talk</div>
+</div>
+
+<script>
+const POLL_INTERVAL = 2000;
+const API_BASE = window.location.origin; // use current protocol (http or https)
+
+// ── Frame definitions ────────────────────────────────────────────────────
+
+const FRAMES = {
+  neutral:    'avatar_neutral.png',
+  blink:      'avatar_blink.png',
+  talk_a:     'avatar_talk_a.png',
+  talk_b:     'avatar_talk_b.png',
+  tilt_left:  'avatar_tilt_left.png',
+  tilt_right: 'avatar_tilt_right.png',
+  happy:      'avatar_happy.png',
+  concerned:  'avatar_concerned.png',
+  blink_talk: 'avatar_blink_talk.png',
+};
+
+// ── Preload all images ──────────────────────────────────────────────────
+
+const preloaded = {};
+Object.entries(FRAMES).forEach(([key, src]) => {
+  const img = new Image();
+  img.src = src;
+  preloaded[key] = img;
+});
+
+// ── Elements ────────────────────────────────────────────────────────────
+
+const avatarWrap = document.getElementById('avatar-wrap');
+const avatarFrame = document.getElementById('avatar-frame');
+
+let currentMode = 'idle'; // 'idle' | 'speaking' | 'alert'
+
+function setFrame(key) {
+  if (FRAMES[key] && avatarFrame.src !== preloaded[key].src) {
+    avatarFrame.src = preloaded[key].src;
+  }
+}
+
+// ── IDLE animation ──────────────────────────────────────────────────────
+
+let idleTimeout = null;
+let blinkTimeout = null;
+
+const IDLE_ACTIONS = [
+  'nothing', 'nothing', 'nothing', 'nothing',
+  'tilt_left', 'tilt_right', 'happy',
+];
+
+function scheduleIdleAction() {
+  if (currentMode !== 'idle') return;
+  const pause = 3000 + Math.random() * 2000;
+  idleTimeout = setTimeout(() => {
+    if (currentMode !== 'idle') return;
+    const action = IDLE_ACTIONS[Math.floor(Math.random() * IDLE_ACTIONS.length)];
+    if (action === 'nothing') {
+      scheduleIdleAction();
+    } else if (action === 'happy') {
+      setFrame('happy');
+      idleTimeout = setTimeout(() => {
+        if (currentMode === 'idle') { setFrame('neutral'); scheduleIdleAction(); }
+      }, 2000 + Math.random() * 1000);
+    } else {
+      setFrame(action);
+      idleTimeout = setTimeout(() => {
+        if (currentMode === 'idle') { setFrame('neutral'); scheduleIdleAction(); }
+      }, 1500 + Math.random() * 500);
+    }
+  }, pause);
+}
+
+function startIdle() {
+  currentMode = 'idle';
+  avatarWrap.classList.remove('speaking', 'alert');
+  setFrame('neutral');
+  scheduleIdleAction();
+  startBlinking();
+}
+
+function stopIdle() {
+  if (idleTimeout) { clearTimeout(idleTimeout); idleTimeout = null; }
+}
+
+// ── Blinking ────────────────────────────────────────────────────────────
+
+function doBlink() {
+  if (currentMode === 'speaking') return;
+  const prevSrc = avatarFrame.src;
+  setFrame('blink');
+  setTimeout(() => { if (currentMode === 'idle') avatarFrame.src = prevSrc; }, 150);
+}
+
+function startBlinking() {
+  stopBlinking();
+  function scheduleNext() {
+    const delay = 3000 + Math.random() * 2000;
+    blinkTimeout = setTimeout(() => { doBlink(); scheduleNext(); }, delay);
+  }
+  scheduleNext();
+}
+
+function stopBlinking() {
+  if (blinkTimeout) { clearTimeout(blinkTimeout); blinkTimeout = null; }
+}
+
+// ── Tone detection ──────────────────────────────────────────────────────
+
+const HEALTH_KEYWORDS = [
+  'doctor', 'hospital', 'medicine', 'medication', 'pain', 'hurt',
+  'dizzy', 'chest', 'breath', 'emergency', 'careful', 'caution',
+  'worried', 'concern', 'alert', 'heart rate', 'blood pressure',
+  'symptom', 'medical', 'ambulance', 'fall', 'injury',
+];
+
+function detectTone(text) {
+  const lower = text.toLowerCase();
+  for (const kw of HEALTH_KEYWORDS) { if (lower.includes(kw)) return 'concerned'; }
+  return 'warm';
+}
+
+// ── SPEAKING animation ──────────────────────────────────────────────────
+
+const TALK_MOUTH = ['talk_a', 'talk_b', 'talk_a', 'blink_talk', 'talk_b', 'talk_a'];
+let talkIndex = 0;
+let talkInterval = null;
+let talkGestureTimeout = null;
+let speakingTone = 'warm';
+
+function startSpeaking(tone) {
+  stopIdle();
+  stopBlinking();
+  currentMode = 'speaking';
+  speakingTone = tone || 'warm';
+  avatarWrap.classList.add('speaking');
+  avatarWrap.classList.remove('alert');
+  talkIndex = 0;
+  talkInterval = setInterval(() => {
+    setFrame(TALK_MOUTH[talkIndex % TALK_MOUTH.length]);
+    talkIndex++;
+  }, 150 + Math.random() * 50);
+  scheduleExpression();
+}
+
+function scheduleExpression() {
+  if (currentMode !== 'speaking') return;
+  const delay = 3000 + Math.random() * 3000;
+  talkGestureTimeout = setTimeout(() => {
+    if (currentMode !== 'speaking') return;
+    const expression = speakingTone === 'concerned' ? 'concerned' : 'happy';
+    const holdTime = expression === 'concerned' ? 1500 : 400;
+    setFrame(expression);
+    setTimeout(() => { if (currentMode === 'speaking') setFrame('talk_a'); }, holdTime);
+    scheduleExpression();
+  }, delay);
+}
+
+function stopSpeaking() {
+  if (talkInterval) { clearInterval(talkInterval); talkInterval = null; }
+  if (talkGestureTimeout) { clearTimeout(talkGestureTimeout); talkGestureTimeout = null; }
+  avatarWrap.classList.remove('speaking');
+  startIdle();
+}
+
+// ── ALERT mode ──────────────────────────────────────────────────────────
+
+function startAlert() {
+  stopIdle(); stopBlinking();
+  currentMode = 'alert';
+  avatarWrap.classList.add('alert');
+  avatarWrap.classList.remove('speaking');
+  setFrame('concerned');
+}
+
+function startAlertSpeaking() {
+  currentMode = 'speaking';
+  avatarWrap.classList.add('speaking', 'alert');
+  talkIndex = 0;
+  talkInterval = setInterval(() => {
+    const alertTalk = ['concerned', 'talk_a', 'talk_b', 'talk_a', 'concerned', 'talk_b'];
+    setFrame(alertTalk[talkIndex % alertTalk.length]);
+    talkIndex++;
+  }, 160);
+}
+
+// ── Text-to-Speech ──────────────────────────────────────────────────────
+
+const synth = window.speechSynthesis;
+let preferredVoice = null;
+let isAlertSpeech = false;
+let currentSpeechText = '';
+
+function loadVoice() {
+  const voices = synth.getVoices();
+  preferredVoice =
+       voices.find(v => /aria|jenny|samantha/i.test(v.name) && /en/i.test(v.lang))
+    || voices.find(v => /google uk english female/i.test(v.name))
+    || voices.find(v => /google us english/i.test(v.name) && /female/i.test(v.name))
+    || voices.find(v => /hazel|victoria|karen|zira/i.test(v.name) && /en/i.test(v.lang))
+    || voices.find(v => /en/i.test(v.lang) && /female/i.test(v.name))
+    || voices.find(v => /en[-_](US|GB)/i.test(v.lang))
+    || voices[0] || null;
+  if (preferredVoice) console.log('[voice] Using:', preferredVoice.name);
+}
+
+synth.onvoiceschanged = loadVoice;
+loadVoice();
+
+function speakResponse(text, isAlert, onDone) {
+  if (!text || !synth) return;
+
+  synth.cancel();
+  isAlertSpeech = !!isAlert;
+  currentSpeechText = text;
+
+  const utter = new SpeechSynthesisUtterance(text);
+  if (preferredVoice) utter.voice = preferredVoice;
+  utter.rate = isAlert ? 0.92 : 0.9;
+  utter.pitch = isAlert ? 1.1 : 1.2;
+  utter.volume = 1.0;
+
+  const tone = isAlert ? 'concerned' : detectTone(text);
+
+  utter.onstart = () => {
+    if (isAlertSpeech) startAlertSpeaking();
+    else startSpeaking(tone);
+  };
+
+  utter.onend = () => {
+    if (talkInterval) { clearInterval(talkInterval); talkInterval = null; }
+    if (talkGestureTimeout) { clearTimeout(talkGestureTimeout); talkGestureTimeout = null; }
+    avatarWrap.classList.remove('speaking', 'alert');
+    startIdle();
+    if (onDone) onDone();
+  };
+
+  utter.onerror = () => {
+    if (talkInterval) { clearInterval(talkInterval); talkInterval = null; }
+    if (talkGestureTimeout) { clearTimeout(talkGestureTimeout); talkGestureTimeout = null; }
+    avatarWrap.classList.remove('speaking', 'alert');
+    startIdle();
+    if (onDone) onDone();
+  };
+
+  utter.onboundary = (e) => {
+    if (e.name === 'word' && currentMode === 'speaking') {
+      setFrame('talk_b');
+      setTimeout(() => { if (currentMode === 'speaking') setFrame('talk_a'); }, 70);
+    }
+  };
+
+  utter.onpause = () => {
+    if (talkInterval) { clearInterval(talkInterval); talkInterval = null; }
+    setFrame('neutral');
+  };
+
+  utter.onresume = () => {
+    if (isAlertSpeech) startAlertSpeaking();
+    else startSpeaking(detectTone(currentSpeechText));
+  };
+
+  synth.speak(utter);
+}
+
+// ── Poll for speech queue ───────────────────────────────────────────────
+
+async function pollSpeech() {
+  if (synth.speaking) return;
+  try {
+    const res = await fetch(API_BASE + '/api/avatar_speak');
+    const data = await res.json();
+    if (data.text) speakResponse(data.text, data.is_alert || false);
+  } catch (e) {}
+}
+
+// ── Poll HR status for alert mode ───────────────────────────────────────
+
+async function pollHrStatus() {
+  if (synth.speaking) return;
+  try {
+    const res = await fetch(API_BASE + '/api/status');
+    const data = await res.json();
+    if (data.hr.status === 'red' && currentMode === 'idle') startAlert();
+    else if (data.hr.status !== 'red' && currentMode === 'alert' && !synth.speaking) startIdle();
+  } catch (e) {}
+}
+
+// ── Speech-to-Text mic ─────────────────────────────────────────────────
+
+const micBtn = document.getElementById('mic-btn');
+const micLabel = document.getElementById('mic-label');
+const micArea = document.getElementById('mic-area');
+let recognition = null;
+let isListening = false;
+
+if ('webkitSpeechRecognition' in window || 'SpeechRecognition' in window) {
+  const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+  recognition = new SpeechRecognition();
+  recognition.continuous = false;
+  recognition.interimResults = false;
+  recognition.lang = 'en-US';
+
+  recognition.onresult = async (e) => {
+    const transcript = e.results[0][0].transcript.trim();
+    stopListening();
+    if (!transcript) return;
+    micLabel.textContent = 'Sending...';
+    micLabel.classList.add('active');
+    try {
+      const res = await fetch(API_BASE + '/api/chat', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({message: transcript})
+      });
+      const data = await res.json();
+      if (data.status === 'ok' && data.response) {
+        speakResponse(data.response, false);
+      }
+    } catch (err) {
+      console.error('[mic] chat error:', err);
+    }
+    micLabel.textContent = 'Tap to talk';
+    micLabel.classList.remove('active');
+  };
+
+  recognition.onerror = () => stopListening();
+  recognition.onend = () => { if (isListening) stopListening(); };
+} else {
+  micLabel.textContent = 'Voice not supported in this browser';
+}
+
+function stopListening() {
+  isListening = false;
+  micBtn.classList.remove('listening');
+  micLabel.textContent = 'Tap to talk';
+  micLabel.classList.remove('active');
+}
+
+function toggleMic() {
+  if (!recognition) return;
+  if (synth.speaking) return;
+  if (isListening) {
+    recognition.stop();
+    stopListening();
+  } else {
+    isListening = true;
+    micBtn.classList.add('listening');
+    micLabel.textContent = 'Listening...';
+    micLabel.classList.add('active');
+    recognition.start();
+  }
+}
+
+// ── Start Session flow ──────────────────────────────────────────────────
+
+let sessionStarted = false;
+
+function startSession() {
+  if (sessionStarted) return;
+  sessionStarted = true;
+
+  // Hide overlay
+  document.getElementById('start-overlay').classList.add('hidden');
+
+  // Speak greeting, then show mic
+  speakResponse("Hello! How are you feeling today?", false, () => {
+    micArea.classList.add('visible');
+  });
+
+  // Start polling
+  setInterval(pollSpeech, POLL_INTERVAL);
+  setInterval(pollHrStatus, 5000);
+}
+
+// ── Start ───────────────────────────────────────────────────────────────
+
+startIdle();
+
+window.speakResponse = speakResponse;
+</script>
+
+</body>
+</html>

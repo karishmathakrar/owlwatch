@@ -1,0 +1,43 @@
+# Environment variables
+brain/.env
+.env
+
+# SSL certs (auto-generated per install)
+ssl/
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Virtual environments
+venv/
+.venv/
+env/
+
+# Generated data
+data/patient_history/
+
+# Caches and logs
+.cache/
+*.log
+nohup.out
+/tmp/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+~$*
+~WRL*
+
+# Distribution / packaging
+dist/
+build/
+*.egg-info/
+*.egg
