@@ -2,7 +2,7 @@
 
 An always-on AI companion that monitors elderly vitals via edge-based heart rate sensing, reasons about health risks using NVIDIA Nemotron models, and autonomously escalates to caregivers when something's wrong.
 
-> [Read the full write-up on Medium](https://medium.com/@karishmathakrar/building-owlwatch-agentic-ai-on-the-edge-for-elderly-care)
+> [Read the full write-up on Medium](https://medium.com/@karishmath/building-owlwatch-agentic-ai-on-the-edge-for-elderly-care-1215a8a1531e)
 
 ## Architecture
 
