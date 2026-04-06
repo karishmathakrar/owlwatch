@@ -1,8 +1,8 @@
-# Elderly Care Co-Pilot
+# OwlWatch
 
-An edge AI companion system that provides warm, empathetic conversation for elderly individuals living alone while giving family caregivers real-time health monitoring and longitudinal insights — all with PII protection at the edge.
+An always-on AI companion that monitors elderly vitals via edge-based heart rate sensing, reasons about health risks using NVIDIA Nemotron models, and autonomously escalates to caregivers when something's wrong.
 
-Built for the NVIDIA Hackathon using Nemotron Nano, NIM Embeddings, GLiNER, and FAISS on a Raspberry Pi 5.
+> [Read the full write-up on Medium](https://medium.com/@karishmathakrar/building-owlwatch-agentic-ai-on-the-edge-for-elderly-care)
 
 ## Architecture
 
@@ -40,7 +40,7 @@ Built for the NVIDIA Hackathon using Nemotron Nano, NIM Embeddings, GLiNER, and 
 ┌───────────────┐ ┌─────────────┐ ┌──────────────┐
 │   Patient     │ │  Caregiver  │ │   Pipeline   │
 │  (Hologram)   │ │  Dashboard  │ │    Trace     │
-│               │ │             │ │  (Judges)    │
+│               │ │             │ │  (Debug)     │
 │ Warm response │ │ HR + Mood   │ │ Full trace   │
 │ only — no     │ │ Alerts w/   │ │ Reasoning    │
 │ medical data  │ │ tool data   │ │ chains       │
@@ -60,7 +60,7 @@ Built for the NVIDIA Hackathon using Nemotron Nano, NIM Embeddings, GLiNER, and 
 | Vector Search | FAISS (faiss-cpu) | Similarity search over 30-day patient history |
 | Heart Rate | Polar Verity Sense via BLE | Real-time heart rate monitoring |
 | Edge Device | Raspberry Pi 5 | GLiNER runs on-device for privacy |
-| Dashboard | Flask + vanilla JS | Three views: patient, caregiver, judges |
+| Dashboard | Flask + vanilla JS | Three views: patient, caregiver, debug |
 
 ## Project Structure
 
@@ -107,8 +107,8 @@ Built for the NVIDIA Hackathon using Nemotron Nano, NIM Embeddings, GLiNER, and 
 
 ```bash
 # Clone the repo
-git clone https://github.com/karishmathakrar/nvidia-hackathon-demo.git
-cd nvidia-hackathon-demo
+git clone https://github.com/karishmathakrar/owlwatch.git
+cd owlwatch
 
 # Install dependencies
 pip install -r brain/requirements.txt
@@ -155,7 +155,7 @@ python pi/ble_hr.py               # BLE heart rate monitor
 
 | View | URL | Audience |
 |------|-----|----------|
-| Pipeline Trace | `http://localhost:5000/` | Judges — full pipeline visibility |
+| Pipeline Trace | `http://localhost:5000/` | Developers — full pipeline visibility |
 | Caregiver Dashboard | `http://localhost:5000/caregiver` | Family — alerts, HR, mood, history |
 | Hologram Avatar | `https://localhost:5443/avatar/hologram.html` | Patient — speech conversation |
 
@@ -167,7 +167,7 @@ python pi/ble_hr.py               # BLE heart rate monitor
 ping pi-kt.local
 ssh pi-kt@pi-kt.local
 hostname -I
-cd ~/nvidia-hackathon-demo
+cd ~/owlwatch
 
 # Kill any leftover processes
 sudo pkill -f python
@@ -192,7 +192,7 @@ python pi/dashboard.py
 In a second SSH window:
 
 ```bash
-cd ~/nvidia-hackathon-demo && python pi/ble_hr.py
+cd ~/owlwatch && python pi/ble_hr.py
 ```
 
 ### Restarting Bluetooth
@@ -230,3 +230,11 @@ Wait for lights to stop, then unplug power.
 **No LLM in the tool-calling loop.** A keyword classifier instantly determines which tools to run. This eliminates LLM latency and hallucination risk from the routing decision. Nemotron Nano is used only for sentiment analysis (mood) and response generation.
 
 **RAG adds zero latency to conversation.** The FAISS index is pre-built at startup. Vector lookup is instant. Historical insights appear on the caregiver dashboard without slowing the patient interaction.
+
+## Disclaimer
+
+OwlWatch is a personal project, not a medical device. It has not been evaluated by the FDA, is not HIPAA-compliant, and should not be used as a substitute for professional medical care or emergency services. If you deploy this for a family member, ensure you have their informed consent. This system is designed for care, not surveillance — it should only be used with the full knowledge and agreement of the person being monitored.
+
+## License
+
+[MIT](LICENSE)
